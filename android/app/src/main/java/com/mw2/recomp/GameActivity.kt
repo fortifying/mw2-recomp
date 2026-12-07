@@ -1203,17 +1203,31 @@ class GameActivity : AppCompatActivity(), NativeListener {
         setContentView(root)
     }
 
+    private fun realScreenBounds(): Pair<Int, Int> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val b = windowManager.currentWindowMetrics.bounds
+            b.width() to b.height()
+        } else {
+            val dm = android.util.DisplayMetrics()
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.getRealMetrics(dm)
+            dm.widthPixels to dm.heightPixels
+        }
+
     /**
      * The picture shape the runtime was started with: the switch is read when the game starts, so a
      * change made in Settings meanwhile waits for the next start.
      */
-    private val pictureShapeOfRun: Int by lazy { prefs.pictureShape }
+    private val pictureShapeOfRun: Int by lazy {
+        val (w, h) = realScreenBounds()
+        prefs.effectivePictureShape(w, h)
+    }
 
     /** The pixels the renderer is given: the view's, times the resolution setting (Prefs.surfaceScale). */
     private fun surfaceSize(): Pair<Int, Int> {
         val scale = prefs.surfaceScale
         val height = max(240, (surfaceView.height * scale).roundToInt())
-        val width = if (prefs.fillScreen) {
+        val width = if (prefs.fillScreen && pictureShapeOfRun != PictureShape.ULTRAWIDE) {
             max(320, (height * PictureShape.surfaceAspect(pictureShapeOfRun, Title.hasPictureShape)).roundToInt())
         } else max(320, (surfaceView.width * scale).roundToInt())
         return width to height
@@ -1412,8 +1426,9 @@ class GameActivity : AppCompatActivity(), NativeListener {
         if (prefs.smallGpu != 0) {
             NativeBridge.nativeSetOption("MW2_SMALL_GPU", if (prefs.smallGpu == 1) "1" else "0")
         }
-        // The 4:3 picture (runtime/render_size.cpp), read at the title's start.
-        PictureShape.forRun(prefs.pictureShape, Title.hasPictureShape).forEach { (name, value) ->
+        // Picture shape (runtime/render_size.cpp), read at title start.
+        val (screenW, screenH) = realScreenBounds()
+        PictureShape.forRun(prefs.effectivePictureShape(screenW, screenH), Title.hasPictureShape, screenW, screenH).forEach { (name, value) ->
             NativeBridge.nativeSetOption(name, value)
         }
         if (!prefs.depthOfField) NativeBridge.nativeSetOption("MW2_DOF", "0")
